@@ -9,31 +9,30 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch Mizuho numbers pages and their scripts
+      - name: Fetch candidate result pages
         run: |
-          set -x
           mkdir -p out && cd out
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
-          B=https://www.mizuhobank.co.jp
-          for p in /retail/takarakuji/check/numbers/numbers4/index.html /retail/takarakuji/check/numbers/index.html /retail/takarakuji/check/numbers/backnumber/index.html; do
-            f=$(echo "$p" | tr '/' '_')
-            curl -sS -A "$UA" -o "page$f" -w "%{http_code} %{size_download} $p\n" "$B$p" || true
+          i=0
+          for url in \
+            https://takarakuji.rakuten.co.jp/backnumber/numbers4/ \
+            https://takarakuji.rakuten.co.jp/backnumber/numbers4/lastresults/ \
+            https://takarakuji.rakuten.co.jp/backnumber/numbers4/202612/ \
+            https://takarakuji.rakuten.co.jp/backnumber/numbers4/202611/ \
+            https://www.mizuhobank.co.jp/retail/takarakuji/check/numbers/numbers4/index.html \
+            https://www.takarakujinet.co.jp/numbers4/ ; do
+            i=$((i+1))
+            curl -sS -L --max-time 30 -A "$UA" -o "p$i.html" -w "RESULT $i %{http_code} %{size_download} %{url_effective}\n" "$url" || echo "RESULT $i curl-failed $url"
           done
-          cat page_retail_takarakuji_check_numbers_numbers4_index.html | head -c 30000 || true
-          grep -ohE '(src|href)="[^"]+\.(js|json|csv|txt)[^"]*"' page* | sort -u | tee refs.txt || true
-          for u in $(sed -E 's/^(src|href)="([^"]+)"/\2/' refs.txt | grep -E '^/|mizuhobank' ); do
-            case "$u" in http*) url="$u";; *) url="$B$u";; esac
-            f=js_$(echo "$u" | tr '/?=&' '____')
-            curl -sS -A "$UA" -o "$f" -w "%{http_code} %{size_download} $url\n" "$url" || true
+          for f in p*.html; do
+            echo "=================== $f"
+            grep -oE '(src)="[^"]+\.js[^"]*"' "$f" | sort -u | head -20
+            python3 - "$f" <<'PY'
+          import re,sys
+          t=open(sys.argv[1],encoding='utf-8',errors='replace').read()
+          t2=re.sub(r'<script.*?</script>|<style.*?</style>','',t,flags=re.S)
+          for k in ['7129','7128','7130']:
+              for m in list(re.finditer(k,t2))[:2]:
+                  print('---',k,'context:'); print(t2[max(0,m.start()-300):m.end()+1500])
+          PY
           done
-          ls -la
-      - name: Print scripts that mention numbers data
-        run: |
-          cd out
-          for f in js_*; do
-            if grep -qiE 'numbers|csv|\.txt|json' "$f"; then echo "=================== $f"; head -c 20000 "$f"; echo; fi
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: probe
-          path: out
