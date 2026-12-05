@@ -288,11 +288,12 @@ function gen(s,id,rng,pin,ban){
 const show=n=>st.mode==='bx'?sorted(n):n;
 
 function renderTop(){
- if(!draws.length)return;
+ if(draws.length){
  const L=draws[draws.length-1],nd=nextWd(dObj(L.d));
  $('prev').innerHTML=`<span>前回 第${L.r}回（${fmtD(L.d)}）</span>${tiles(L.n)}`;
  $('nextLbl').textContent=`次回 第${L.r+1}回 ${fmtD(ymd(nd))} の予想`;
  $('lastR').textContent=L.r;
+ }
  $('strats').innerHTML=STRATS.map(s=>`<button class="chip" data-s="${s.id}" aria-pressed="${s.id===st.strat}">${s.name}</button>`).join('');
  $('sdesc').textContent=STRATS.find(s=>s.id===st.strat).d;
  document.querySelectorAll('#modes .chip').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===st.mode)));
@@ -492,7 +493,7 @@ async function loadData(){
   showLoading(`当せん番号データを読み込めなかった（${String(err&&err.message||err).slice(0,60)}）。電波のいいところでもう一度試してみて。`,true);
  }
 }
-loadData();
+renderTop();loadData();
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
