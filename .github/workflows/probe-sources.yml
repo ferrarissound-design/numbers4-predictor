@@ -2,37 +2,22 @@ name: probe-sources (temporary)
 on:
   push:
     branches: ['claude/**']
-    paths: ['.github/workflows/probe-sources.yml']
+    paths: ['.github/workflows/probe-sources.yml', 'scripts/**']
 permissions:
   contents: read
 jobs:
   probe:
     runs-on: ubuntu-latest
     steps:
-      - name: Fetch candidate result pages
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: fetch_latest.py against the real source (dry run)
+        run: python scripts/fetch_latest.py --dry-run; echo "exit=$?"
+      - name: Dump Rakuten pages as fixtures
         run: |
-          mkdir -p out && cd out
-          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
-          i=0
-          for url in \
-            https://takarakuji.rakuten.co.jp/backnumber/numbers4/ \
-            https://takarakuji.rakuten.co.jp/backnumber/numbers4/lastresults/ \
-            https://takarakuji.rakuten.co.jp/backnumber/numbers4/202612/ \
-            https://takarakuji.rakuten.co.jp/backnumber/numbers4/202611/ \
-            https://www.mizuhobank.co.jp/retail/takarakuji/check/numbers/numbers4/index.html \
-            https://www.takarakujinet.co.jp/numbers4/ ; do
-            i=$((i+1))
-            curl -sS -L --max-time 30 -A "$UA" -o "p$i.html" -w "RESULT $i %{http_code} %{size_download} %{url_effective}\n" "$url" || echo "RESULT $i curl-failed $url"
-          done
-          for f in p*.html; do
-            echo "=================== $f"
-            grep -oE '(src)="[^"]+\.js[^"]*"' "$f" | sort -u | head -20
-            python3 - "$f" <<'PY'
-          import re,sys
-          t=open(sys.argv[1],encoding='utf-8',errors='replace').read()
-          t2=re.sub(r'<script.*?</script>|<style.*?</style>','',t,flags=re.S)
-          for k in ['7129','7128','7130']:
-              for m in list(re.finditer(k,t2))[:2]:
-                  print('---',k,'context:'); print(t2[max(0,m.start()-300):m.end()+1500])
-          PY
+          for ym in 202612 202611; do
+            curl -sS -A 'Mozilla/5.0 (compatible; numbers4-predictor/1.0)' -o p.html "https://takarakuji.rakuten.co.jp/backnumber/numbers4/$ym/"
+            echo "FIXTURE-BEGIN $ym"; gzip -9c p.html | base64 -w 0; echo; echo "FIXTURE-END $ym"
           done
