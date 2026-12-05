@@ -1,0 +1,39 @@
+name: probe-sources (temporary)
+on:
+  push:
+    branches: ['claude/**']
+    paths: ['.github/workflows/probe-sources.yml']
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch Mizuho numbers pages and their scripts
+        run: |
+          set -x
+          mkdir -p out && cd out
+          UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36'
+          B=https://www.mizuhobank.co.jp
+          for p in /retail/takarakuji/check/numbers/numbers4/index.html /retail/takarakuji/check/numbers/index.html /retail/takarakuji/check/numbers/backnumber/index.html; do
+            f=$(echo "$p" | tr '/' '_')
+            curl -sS -A "$UA" -o "page$f" -w "%{http_code} %{size_download} $p\n" "$B$p" || true
+          done
+          cat page_retail_takarakuji_check_numbers_numbers4_index.html | head -c 30000 || true
+          grep -ohE '(src|href)="[^"]+\.(js|json|csv|txt)[^"]*"' page* | sort -u | tee refs.txt || true
+          for u in $(sed -E 's/^(src|href)="([^"]+)"/\2/' refs.txt | grep -E '^/|mizuhobank' ); do
+            case "$u" in http*) url="$u";; *) url="$B$u";; esac
+            f=js_$(echo "$u" | tr '/?=&' '____')
+            curl -sS -A "$UA" -o "$f" -w "%{http_code} %{size_download} $url\n" "$url" || true
+          done
+          ls -la
+      - name: Print scripts that mention numbers data
+        run: |
+          cd out
+          for f in js_*; do
+            if grep -qiE 'numbers|csv|\.txt|json' "$f"; then echo "=================== $f"; head -c 20000 "$f"; echo; fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: probe
+          path: out
