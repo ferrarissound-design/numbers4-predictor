@@ -20,6 +20,7 @@ from drawlib import JST  # noqa: E402
 FX = ROOT / "tests" / "fixtures"
 DEC = (FX / "rakuten_numbers4_202612.html").read_text(encoding="utf-8")
 NOV = (FX / "rakuten_numbers4_202611.html").read_text(encoding="utf-8")
+FIXTURE_LAST = 7129  # DEC に載っている最後の回
 
 
 def jst(s):
@@ -32,6 +33,8 @@ class Base(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.dir)
         shutil.copy(ROOT / "data" / "draws.json", self.dir / "draws.json")
         shutil.copy(ROOT / "data" / "meta.json", self.dir / "meta.json")
+        # 本物の data/ は毎晩伸びるので、保存したページ（第7129回まで）の時点にそろえる
+        self.truncate(FIXTURE_LAST)
 
     def truncate(self, last_r):
         d = json.loads((self.dir / "draws.json").read_text())
