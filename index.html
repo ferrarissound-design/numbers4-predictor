@@ -70,10 +70,15 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
    <div class="out" aria-live="polite">
     <div class="next"><span id="nextLbl">次回の予想</span><span id="pinLbl"></span></div>
     <div id="lines"></div>
+    <p id="coverage"></p>
    </div>
    <div class="ctl">
     <div><label>予想のしかた</label><div class="chips" id="strats"></div><p class="desc" id="sdesc"></p></div>
     <div><label>買い方</label><div class="chips" id="modes"><button class="chip" data-m="st" aria-pressed="true">ストレート</button><button class="chip" data-m="bx" aria-pressed="false">ボックス</button></div></div>
+    <div id="boxOptions" hidden>
+     <label><input type="checkbox" id="single" checked> 4桁すべて異なる番号に限定</label>
+     <p class="desc">1口で最多の24通り。払戻額は番号の形で変わり、利益を保証するものではありません。固定・除外は並べ替え前に適用します。</p>
+    </div>
     <div class="small">
      <label for="win">集計する期間</label>
      <select id="win" class="sel"><option value="0">全期間</option><option value="1000">直近1000回</option><option value="300">直近300回</option><option value="100">直近100回</option><option value="30">直近30回</option></select>
@@ -129,11 +134,11 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
 <section class="band bt">
  <div class="wrap">
   <h2>この予想法、過去でやってたら当たった？</h2>
-  <p class="lede">直近300回それぞれについて「その回より前のデータだけ」で5口ずつ予想して、実際の当せん番号と照らし合わせる。位置一致は4桁のうち何桁が同じ位置で当たったか（完全ランダムの理論値は0.40桁、縦線）。</p>
+  <p class="lede">直近300回を、各回の直前までのデータで検証。上の買い方・口数・集計期間・ボックスの限定設定を使います。固定と除外は適用しません。</p>
   <button class="run" id="run">検証する（数秒かかる）</button>
   <div class="rows" id="bt"></div>
   <p class="verdict" id="verdict"></p>
-  <p class="note">ボックス的中は「並びは問わず4つの数字が一致」。理論値は予想した番号の形で変わる（シングル24通り＝0.24%、ダブル12通り＝0.12%など）ので、各予想法が出した番号から計算してる。ストレートは1万分の1なので、1,500口でも当たらないのが普通。集計期間は上の抽せん機の設定を使うよ。</p>
+  <p class="note">的中率は、いずれかの口が当たった回の割合。理論値は、公平な抽せんで各回の予想がカバーする割合の平均です。検証用の乱数は再現できるよう固定しています。</p>
  </div>
 </section>
 
@@ -209,7 +214,7 @@ footer{font-size:13px;color:var(--mut)}
   </div>
   <footer>
    <p>内蔵データ：第1回（1994年10月7日）〜第7129回（2026年12月4日）。4つの公開データを照合して、7,128回が全ソース一致。第1225回だけ1つのデータが違っていて、残り3つが一致した「1605」を採用してる。現在の最新：第<span id="lastR"></span>回。正式な当せん番号は宝くじ公式サイト・みずほ銀行で確認してね。</p>
-   <p>ナンバーズ4の抽せんは毎回独立したランダム。このマシンは過去の出目で遊ぶためのもので、当せん確率は上がらない。</p>
+   <p>各回が独立で全番号が等確率なら、過去の出目から次の当せん番号を有利に予測することはできません。理論的中率は、選んだ番号で何通りをカバーできるかを示します。</p>
   </footer>
  </div>
 </section>
@@ -234,9 +239,9 @@ const STRATS=[
  {id:'pull',name:'引っ張り',d:'前回と同じ桁の同じ数字、その隣の数字を重く見る。前回の数字が別の桁に出るのも少し重視。'},
  {id:'rand',name:'完全ランダム',d:'比較用。各桁0〜9を均等に引くだけ。実はこれが本来の確率そのもの。'}];
 const POS=['千','百','十','一'];
-const st={strat:'bal',mode:'st',win:300,lines:3,pin:[null,null,null,null],ban:[[],[],[],[]],view:'f',cur:[]};
-try{const s=JSON.parse(localStorage.getItem('n4-state')||'null');if(s){if(STRATS.some(x=>x.id===s.strat))st.strat=s.strat;st.mode=s.mode==='bx'?'bx':'st';st.win=+s.win||0;st.lines=[1,3,5].includes(+s.lines)?+s.lines:3;if(Array.isArray(s.pin)&&s.pin.length===4)st.pin=s.pin.map(v=>Number.isInteger(v)?v:null);if(Array.isArray(s.ban)&&s.ban.length===4)st.ban=s.ban.map(a=>Array.isArray(a)?a.filter(Number.isInteger):[])}}catch(e){}
-const save=()=>{try{localStorage.setItem('n4-state',JSON.stringify({strat:st.strat,mode:st.mode,win:st.win,lines:st.lines,pin:st.pin,ban:st.ban}))}catch(e){}};
+const st={strat:'bal',mode:'st',single:true,win:300,lines:3,pin:[null,null,null,null],ban:[[],[],[],[]],view:'f',cur:[]};
+try{const s=JSON.parse(localStorage.getItem('n4-state')||'null');if(s){if(STRATS.some(x=>x.id===s.strat))st.strat=s.strat;st.single=s.single!==false;st.mode=s.mode==='bx'?'bx':'st';st.win=+s.win||0;st.lines=[1,3,5].includes(+s.lines)?+s.lines:3;if(Array.isArray(s.pin)&&s.pin.length===4)st.pin=s.pin.map(v=>Number.isInteger(v)?v:null);if(Array.isArray(s.ban)&&s.ban.length===4)st.ban=s.ban.map(a=>Array.isArray(a)?a.filter(Number.isInteger):[])}}catch(e){}
+const save=()=>{try{localStorage.setItem('n4-state',JSON.stringify({strat:st.strat,mode:st.mode,single:st.single,win:st.win,lines:st.lines,pin:st.pin,ban:st.ban}))}catch(e){}};
 const mulberry=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const WD='日月火水木金土';
 const dObj=d=>new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8));
@@ -269,21 +274,59 @@ function weights(s,id){
  }));
 }
 let SR=[0,36];
-function sumRange(){const s=draws.map(x=>dsum(x.n)).sort((a,b)=>a-b);SR=[s[Math.floor(s.length*.15)],s[Math.floor(s.length*.85)]]}
-const ok=n=>{const s=dsum(n),t=typeOf(n);return s>=SR[0]&&s<=SR[1]&&(t.p===24||t.p===12)};
-function gen(s,id,rng,pin,ban){
- const w=weights(s,id);let last='';
- for(let t=0;t<300;t++){
-  let n='';
-  for(let p=0;p<4;p++){
-   if(pin[p]!==null){n+=pin[p];continue}
-   let pool=[];for(let d=0;d<10;d++)if(!ban[p].includes(d))pool.push(d);if(!pool.length)pool=[0,1,2,3,4,5,6,7,8,9];
-   let tot=0;for(const d of pool)tot+=w[p][d];let r=rng()*tot,i=0;for(;i<pool.length-1;i++){r-=w[p][pool[i]];if(r<=0)break}
-   n+=pool[i];
-  }
-  last=n;if(id!=='bal'||ok(n))return n;
+// 合計の分布は全期間のうち、予想時点までの回だけで計算する。
+function sumRange(end){
+ const counts=Array(37).fill(0);
+ for(let i=0;i<end;i++)counts[dsum(draws[i].n)]++;
+ function quantile(q){
+  let rank=Math.floor(end*q);
+  return counts.findIndex(count=>(rank-=count)<0);
  }
- return last;
+ return [quantile(.15),quantile(.85)];
+}
+const ticketKey=(n,mode)=>mode==='bx'?sorted(n):n;
+const coverage=(lines,mode)=>lines.reduce((sum,n)=>sum+(mode==='bx'?typeOf(n).p:1),0);
+
+function generate(s,id,rng,options,range){
+ const {mode,lines,pin,ban,single}=options;
+ const w=weights(s,id);
+ const pools=pin.map((fixed,p)=>fixed===null
+  ?w[p].map((_,d)=>d).filter(d=>!ban[p].includes(d)):[fixed]);
+ if(pools.some(pool=>!pool.length))return [];
+ const totals=pools.map((pool,p)=>pool.reduce((sum,d)=>sum+w[p][d],0));
+ function pick(pool,p){
+  let r=rng()*totals[p];
+  for(const d of pool)if((r-=w[p][d])<=0)return d;
+  return pool[pool.length-1];
+ }
+ const seen=new Set(),result=[];
+ function accept(n,preferBalance){
+  const key=ticketKey(n,mode);
+  if(seen.has(key))return false;
+  const distinct=new Set(n).size;
+  if(mode==='bx'&&(distinct===1||(single&&distinct!==4)))return false;
+  if(preferBalance&&id==='bal'&&(distinct<3||dsum(n)<range[0]||dsum(n)>range[1]))return false;
+  seen.add(key);
+  result.push(n);
+  return true;
+ }
+ for(let attempts=0;attempts<300&&result.length<lines;attempts++){
+  accept(pools.map(pick).join(''),true);
+ }
+ // 固定・除外で候補が少ない場合も全候補を確認。緩めるのはバランス型の好みだけ。
+ if(result.length<lines){
+  const remaining=[];
+  for(const a of pools[0])for(const b of pools[1])for(const c of pools[2])for(const d of pools[3]){
+   const n=''+a+b+c+d;
+   if(!accept(n,true))remaining.push(n);
+   if(result.length===lines)return result;
+  }
+  for(const n of remaining){
+   accept(n,false);
+   if(result.length===lines)break;
+  }
+ }
+ return result;
 }
 const show=n=>st.mode==='bx'?sorted(n):n;
 
@@ -297,12 +340,19 @@ function renderTop(){
  $('strats').innerHTML=STRATS.map(s=>`<button class="chip" data-s="${s.id}" aria-pressed="${s.id===st.strat}">${s.name}</button>`).join('');
  $('sdesc').textContent=STRATS.find(s=>s.id===st.strat).d;
  document.querySelectorAll('#modes .chip').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.m===st.mode)));
+ $('boxOptions').hidden=st.mode!=='bx';
+ $('single').checked=st.single;
  $('win').value=String(st.win);$('cnt').value=String(st.lines);
 }
 function draw(){
  if(!draws.length)return;
  const s=stats(draws.length,st.win);
- st.cur=Array.from({length:st.lines},()=>gen(s,st.strat,Math.random,st.pin,st.ban));
+ st.cur=generate(s,st.strat,Math.random,st,SR);
+ const count=coverage(st.cur,st.mode);
+ const warning=st.cur.length<st.lines?'条件に合う候補が不足しています。固定・除外や限定設定を確認してください。':'';
+ $('coverage').textContent=st.cur.length+'口で '+count+' / 10,000通り（理論的中率 '+(count/100).toFixed(2)+'%）。'+warning;
+ $('copy').disabled=!count;
+ $('copied').textContent='';
  renderLines();
 }
 function renderLines(){
@@ -387,29 +437,34 @@ function parsePaste(t){
  return out;
 }
 function backtest(){
- if(draws.length<301)return;
- const N=300,per=5,end=draws.length;
- const out=STRATS.map(s=>{
-  const rng=mulberry(20261205);let pos=0,bx=0,stH=0,exp=0;
-  for(let t=end-N;t<end;t++){
-   const S=stats(t,st.win),tg=draws[t].n,tgs=sorted(tg);
-   for(let k=0;k<per;k++){const n=gen(S,s.id,rng,[null,null,null,null],[[],[],[],[]]);
-    for(let p=0;p<4;p++)if(n[p]===tg[p])pos++;
-    if(n===tg)stH++;if(sorted(n)===tgs)bx++;exp+=typeOf(n).p/10000}
+ const N=300,end=draws.length;
+ if(end<=N){$('verdict').textContent='検証には301回以上のデータが必要です。';return}
+ const options={...st,pin:Array(4).fill(null),ban:[[],[],[],[]]};
+ const out=STRATS.map(s=>({s,rng:mulberry(20261205),hits:0,total:0}));
+ for(let t=end-N;t<end;t++){
+  const history=stats(t,st.win),range=sumRange(t);
+  const target=ticketKey(draws[t].n,st.mode);
+  for(const row of out){
+   const lines=generate(history,row.s.id,row.rng,options,range);
+   if(lines.some(n=>ticketKey(n,st.mode)===target))row.hits++;
+   row.total+=coverage(lines,st.mode);
   }
-  const L=N*per;return{s,pos:pos/L,bx:bx/L*100,bxT:exp/L*100,stH};
- });
- const scale=.6;
- $('bt').innerHTML=`<div class="row h"><span>予想法</span><span>位置一致（平均）</span><span class="num">平均</span><span class="num">ボックス 実績/理論</span><span class="num">ストレート</span></div>`
-  +out.map(o=>`<div class="row"><span>${o.s.name}</span><span class="track"><span class="fill" style="width:${Math.min(o.pos/scale,1)*100}%"></span><span class="ref" style="left:${.4/scale*100}%"></span></span><span class="num">${o.pos.toFixed(2)}桁</span><span class="num">${o.bx.toFixed(2)}/${o.bxT.toFixed(2)}%</span><span class="num">${o.stH}回</span></div>`).join('');
- const best=out.slice().sort((a,b)=>b.pos-a.pos)[0],diff=best.pos-.4;
- $('verdict').textContent=Math.abs(diff)<.04?`トップは${best.s.name}の平均${best.pos.toFixed(2)}桁。でも理論値0.40桁との差は誤差レベル。どの予想法も「ほぼランダムと同じ」だった。`:`${best.s.name}が平均${best.pos.toFixed(2)}桁で頭ひとつ抜けた…けど1,500口ぶんの結果なので、偶然の波の可能性が高い。期間を変えて検証し直すと順位が入れ替わるはず。`;
+ }
+ const rate=x=>x.toFixed(2)+'%';
+ const scale=Math.max(1,...out.map(o=>o.hits/N*100),...out.map(o=>o.total/N/100))*1.1;
+ $('bt').innerHTML='<div class="row h"><span>予想法</span><span>的中率（縦線は理論値）</span><span class="num">的中</span><span class="num">実績</span><span class="num">理論値</span></div>'
+  +out.map(o=>{
+   const actual=o.hits/N*100,theory=o.total/N/100;
+   return `<div class="row"><span>${o.s.name}</span><span class="track"><span class="fill" style="width:${actual/scale*100}%"></span><span class="ref" style="left:${theory/scale*100}%"></span></span><span class="num">${o.hits}回</span><span class="num">${rate(actual)}</span><span class="num">${rate(theory)}</span></div>`;
+  }).join('');
+ const mode=st.mode==='st'?'ストレート':st.single?'ボックス（シングル限定）':'ボックス（限定なし）';
+ $('verdict').textContent=`第${draws[end-N].r}〜${draws[end-1].r}回・${mode}・各${st.lines}口・${st.win?'直近'+st.win+'回':'全期間'}集計。300回の実績には偶然のばらつきがあり、次回の優劣は判断できません。`;
 }
 
 let pending=[];
 document.addEventListener('click',e=>{
  const c=e.target.closest('#strats .chip');if(c){st.strat=c.dataset.s;save();renderTop();draw();return}
- const m=e.target.closest('#modes .chip');if(m){st.mode=m.dataset.m;save();renderTop();renderLines();return}
+ const m=e.target.closest('#modes .chip');if(m){st.mode=m.dataset.m;save();renderTop();draw();return}
  const cell=e.target.closest('.cell');if(cell){const p=+cell.dataset.p,d=+cell.dataset.d,b=st.ban[p];
   if(st.pin[p]===d){st.pin[p]=null;b.push(d)}else if(b.includes(d))st.ban[p]=b.filter(v=>v!==d);else{st.pin[p]=d}
   save();renderMap();draw();return}
@@ -419,6 +474,7 @@ document.addEventListener('click',e=>{
   if(!list.length){$('pmsg').textContent='全部登録済みだったので、追加するものはなかった。';return}
   addDraws(list).then(t=>{$('pmsg').textContent=t})}
 });
+$('single').addEventListener('change',e=>{st.single=e.target.checked;save();draw()});
 $('go').addEventListener('click',draw);
 $('win').addEventListener('change',e=>{st.win=+e.target.value;save();renderMap();draw()});
 $('cnt').addEventListener('change',e=>{st.lines=+e.target.value;save();draw()});
@@ -439,7 +495,7 @@ $('parse').addEventListener('click',()=>{
  $('pmsg').textContent=`${pending.length}回分を読み取った。合ってたら追加してね。`;
  $('pv').innerHTML=pending.map(x=>{const h=have.get(x.r);return`<div><b>第${x.r}回</b> ${x.d.slice(0,4)}/${fmtD(x.d)} ${tiles(x.n,'s')} ${h?(h.n===x.n?'<span class="src">登録済み・同じ</span>':h.src==='local'?'<span class="src" style="background:var(--yel);color:#121833">登録済みと違う→上書き</span>':'<span class="src" style="background:var(--yel);color:#121833">自動のデータと違う→自動のほうを使う</span>'):''}</div>`}).join('')+'<div><button class="btn" id="pvAdd" type="button">この内容で追加</button></div>';
 });
-function refreshAll(){merge();sumRange();renderTop();renderMap();renderTypes();renderHist();draw()}
+function refreshAll(){merge();SR=sumRange(draws.length);renderTop();renderMap();renderTypes();renderHist();draw()}
 // 手動データの書き出し・読み込み（端末間の引っ越し用）
 const extraText=()=>JSON.stringify(extra.slice().sort((a,b)=>a.r-b.r).map(({r,d,n})=>({r,d,n})));
 $('exp').addEventListener('click',async()=>{
