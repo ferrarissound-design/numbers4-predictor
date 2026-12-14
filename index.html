@@ -118,6 +118,16 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
 </section>
 
 <style>
+.picks,.earnings,.earn{display:grid;gap:8px;font-variant-numeric:tabular-nums}
+.picks{grid-template-columns:9em repeat(5,1fr);padding:10px 0;border-bottom:1px solid var(--line);text-align:center}
+.picks b{text-align:left}.picks span,.picks mark{font-weight:700;background:var(--bg);border-radius:6px;padding:4px 0}
+.picks mark{background:var(--yel);color:#121833}
+.earnings{grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr))}
+.earn{padding:14px;background:var(--bg);border-radius:12px;font-size:14px;gap:3px}
+.earn b{font-size:23px}.bt summary{cursor:pointer;font-weight:bold;padding:16px 0}
+.bt a{display:inline-block;color:inherit;margin-top:16px}
+#period{background:var(--bg);margin:4px 8px 8px 0}
+@media(max-width:650px){.picks{grid-template-columns:repeat(5,1fr);gap:4px;font-size:14px}.picks b{grid-column:1/-1}.earnings{grid-template-columns:repeat(2,1fr)}.earn{font-size:12px;padding:9px}.earn b{font-size:19px}.bt .row{font-size:13px;grid-template-columns:1fr 3em 4em 4em;gap:6px}}
 .bt{background:var(--card);border-block:1px solid var(--line)}
 .rows{display:grid;gap:12px;margin-top:12px}
 .row{display:grid;grid-template-columns:8em minmax(0,1fr) 4.2em 6.5em 4.5em;gap:12px;align-items:center;font-size:15px}
@@ -129,16 +139,26 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
 .note{font-size:13px;color:var(--mut);margin-top:14px}
 .run{min-height:48px;padding:0 20px;border:0;border-radius:12px;background:var(--blue);color:#fff;font-weight:700}
 .verdict{font:400 clamp(20px,2.6vw,26px)/1.3 "Dela Gothic One",sans-serif;margin:18px 0 0;text-wrap:balance}
-@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) 4em 6em 3.6em}.row .track{grid-column:1/-1;order:5}.row.h span:nth-child(2){display:none}}
+@media(max-width:650px){.row{grid-template-columns:minmax(0,1fr) 4em 6em 3.6em}.row .track{grid-column:1/-1;order:5}.row.h span:nth-child(2){display:none}}
 </style>
 <section class="band bt">
  <div class="wrap">
-  <h2>この予想法、過去でやってたら当たった？</h2>
-  <p class="lede">直近300回を、各回の直前までのデータで検証。上の買い方・口数・集計期間・ボックスの限定設定を使います。固定と除外は適用しません。</p>
+  <h2>抽せん前の予想記録</h2>
+  <p class="lede">各方式で直近300回を集計し、ボックスのシングルを5口ずつ保存。上の抽せん機の操作では変わりません。自動取得した結果だけで答え合わせします。</p>
+  <div id="record">記録を読み込み中…</div>
+  <a href="data/forecasts.json" download>全記録を保存（JSON）</a>
+ </div>
+</section>
+<section class="band bt">
+ <div class="wrap">
+  <h2>過去の抽せんでシミュレーション</h2>
+  <p class="lede">各回の直前までのデータで検証。全期間は第2回から始めます。上の買い方・口数・集計期間・ボックスの限定設定を使います。固定と除外は適用しません。</p>
+  <label for="period">検証期間</label>
+  <select class="plain" id="period"><option value="100">直近100回</option><option value="300" selected>直近300回</option><option value="1000">直近1,000回</option><option value="3000">直近3,000回</option><option value="0">全期間</option></select>
   <button class="run" id="run">検証する（数秒かかる）</button>
-  <div class="rows" id="bt"></div>
-  <p class="verdict" id="verdict"></p>
-  <p class="note">的中率は、いずれかの口が当たった回の割合。理論値は、公平な抽せんで各回の予想がカバーする割合の平均です。検証用の乱数は再現できるよう固定しています。</p>
+  <p class="verdict" id="verdict" aria-live="polite"></p>
+  <div id="bt"></div>
+  <p class="note">的中率は、いずれかの口が当たった回の割合。理論値は、公平な抽せんで各回の予想がカバーする割合の平均です。検証用の乱数は回号ごとに固定しています。偶然のばらつきがあり、将来の成績は保証されません。</p>
  </div>
 </section>
 
@@ -219,6 +239,7 @@ footer{font-size:13px;color:var(--mut)}
  </div>
 </section>
 
+<script src="engine.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
@@ -232,102 +253,19 @@ const saveExtra=()=>{try{localStorage.setItem('n4-extra',JSON.stringify(extra.ma
 // 手動データ（この端末）は、data/draws.json に無い回だけ使う。JSONに同じ回が入ったらJSONが正
 const baseHas=r=>base.some(x=>x.r===r);
 const merge=()=>{const m=new Map();base.forEach(x=>m.set(x.r,x));extra.forEach(x=>{if(!m.has(x.r))m.set(x.r,x)});draws=[...m.values()].sort((a,b)=>a.r-b.r)};
-const STRATS=[
- {id:'bal',name:'バランス型',d:'桁ごとによく出る数字を軸に、ご無沙汰の数字も少し混ぜる。さらに合計と形（シングル・ダブル）を過去の「よくある形」に寄せて絞り込む。'},
- {id:'hot',name:'ホット狙い',d:'その桁で最近よく出ている数字に乗っかる。「流れは続く」派。'},
- {id:'cold',name:'コールド狙い',d:'その桁で長く出ていない数字ほど重くする。「そろそろ来るはず」派。'},
- {id:'pull',name:'引っ張り',d:'前回と同じ桁の同じ数字、その隣の数字を重く見る。前回の数字が別の桁に出るのも少し重視。'},
- {id:'rand',name:'完全ランダム',d:'比較用。各桁0〜9を均等に引くだけ。実はこれが本来の確率そのもの。'}];
+let SR=[0,36],prizes={},forecasts=[];
+const engine=()=>createEngine(draws);
+const {STRATS,dsum,TYPES,typeOf,sorted,generate,coverage}=engine();
 const POS=['千','百','十','一'];
 const st={strat:'bal',mode:'st',single:true,win:300,lines:3,pin:[null,null,null,null],ban:[[],[],[],[]],view:'f',cur:[]};
 try{const s=JSON.parse(localStorage.getItem('n4-state')||'null');if(s){if(STRATS.some(x=>x.id===s.strat))st.strat=s.strat;st.single=s.single!==false;st.mode=s.mode==='bx'?'bx':'st';st.win=+s.win||0;st.lines=[1,3,5].includes(+s.lines)?+s.lines:3;if(Array.isArray(s.pin)&&s.pin.length===4)st.pin=s.pin.map(v=>Number.isInteger(v)?v:null);if(Array.isArray(s.ban)&&s.ban.length===4)st.ban=s.ban.map(a=>Array.isArray(a)?a.filter(Number.isInteger):[])}}catch(e){}
 const save=()=>{try{localStorage.setItem('n4-state',JSON.stringify({strat:st.strat,mode:st.mode,single:st.single,win:st.win,lines:st.lines,pin:st.pin,ban:st.ban}))}catch(e){}};
-const mulberry=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
 const WD='日月火水木金土';
 const dObj=d=>new Date(+d.slice(0,4),+d.slice(4,6)-1,+d.slice(6,8));
 const fmtD=d=>`${+d.slice(4,6)}/${+d.slice(6,8)}(${WD[dObj(d).getDay()]})`;
 const ymd=q=>`${q.getFullYear()}${String(q.getMonth()+1).padStart(2,'0')}${String(q.getDate()).padStart(2,'0')}`;
-const nextWd=(q,k=1)=>{q=new Date(q);while(k>0){q.setDate(q.getDate()+1);if(q.getDay()%6)k--}return q};
+const nextWd=(q,k=1)=>{q=new Date(q);while(k>0){q.setDate(q.getDate()+1);if(q.getDay()%6&&!['1231','0101','0102','0103'].includes(ymd(q).slice(4)))k--}return q};
 const tiles=(n,cls='')=>n.split('').map(c=>`<span class="tile ${cls}">${c}</span>`).join('');
-const dsum=n=>n.split('').reduce((a,c)=>a+ +c,0);
-const TYPES=[{k:'4',name:'シングル',p:24},{k:'2-1-1',name:'ダブル',p:12},{k:'2-2',name:'ダブルダブル',p:6},{k:'3-1',name:'トリプル',p:4},{k:'4x',name:'クアッド',p:1}];
-function typeOf(n){const c={};for(const ch of n)c[ch]=(c[ch]||0)+1;const v=Object.values(c).sort((a,b)=>b-a).join('-');return v==='1-1-1-1'?TYPES[0]:v==='2-1-1'?TYPES[1]:v==='2-2'?TYPES[2]:v==='3-1'?TYPES[3]:TYPES[4]}
-const sorted=n=>n.split('').sort().join('');
-
-function stats(end,win){
- const from=win?Math.max(0,end-win):0,f=[0,1,2,3].map(()=>Array(10).fill(0)),gap=[0,1,2,3].map(()=>Array(10).fill(-1));
- for(let i=from;i<end;i++){const n=draws[i].n;for(let p=0;p<4;p++)f[p][n.charCodeAt(p)-48]++}
- let left=40;
- for(let i=end-1,k=0;i>=0&&left;i--,k++){const n=draws[i].n;for(let p=0;p<4;p++){const d=n.charCodeAt(p)-48;if(gap[p][d]<0){gap[p][d]=k;left--}}}
- for(let p=0;p<4;p++)for(let d=0;d<10;d++)if(gap[p][d]<0)gap[p][d]=end;
- return{f,gap,n:end-from,last:draws[end-1]};
-}
-function weights(s,id){
- const exp=s.n/10,L=s.last.n;
- return [0,1,2,3].map(p=>Array.from({length:10},(_,d)=>{
-  const hot=(s.f[p][d]+1)/(exp+1),cold=1+Math.min(s.gap[p][d],40)/8,ld=L.charCodeAt(p)-48;
-  if(id==='hot')return hot**3;
-  if(id==='cold')return cold**2;
-  if(id==='pull')return(d===ld?3.2:Math.abs(d-ld)===1?1.8:1)*(L.includes(String(d))?1.3:1);
-  if(id==='bal')return hot**1.5*Math.sqrt(cold);
-  return 1;
- }));
-}
-let SR=[0,36];
-// 合計の分布は全期間のうち、予想時点までの回だけで計算する。
-function sumRange(end){
- const counts=Array(37).fill(0);
- for(let i=0;i<end;i++)counts[dsum(draws[i].n)]++;
- function quantile(q){
-  let rank=Math.floor(end*q);
-  return counts.findIndex(count=>(rank-=count)<0);
- }
- return [quantile(.15),quantile(.85)];
-}
-const ticketKey=(n,mode)=>mode==='bx'?sorted(n):n;
-const coverage=(lines,mode)=>lines.reduce((sum,n)=>sum+(mode==='bx'?typeOf(n).p:1),0);
-
-function generate(s,id,rng,options,range){
- const {mode,lines,pin,ban,single}=options;
- const w=weights(s,id);
- const pools=pin.map((fixed,p)=>fixed===null
-  ?w[p].map((_,d)=>d).filter(d=>!ban[p].includes(d)):[fixed]);
- if(pools.some(pool=>!pool.length))return [];
- const totals=pools.map((pool,p)=>pool.reduce((sum,d)=>sum+w[p][d],0));
- function pick(pool,p){
-  let r=rng()*totals[p];
-  for(const d of pool)if((r-=w[p][d])<=0)return d;
-  return pool[pool.length-1];
- }
- const seen=new Set(),result=[];
- function accept(n,preferBalance){
-  const key=ticketKey(n,mode);
-  if(seen.has(key))return false;
-  const distinct=new Set(n).size;
-  if(mode==='bx'&&(distinct===1||(single&&distinct!==4)))return false;
-  if(preferBalance&&id==='bal'&&(distinct<3||dsum(n)<range[0]||dsum(n)>range[1]))return false;
-  seen.add(key);
-  result.push(n);
-  return true;
- }
- for(let attempts=0;attempts<300&&result.length<lines;attempts++){
-  accept(pools.map(pick).join(''),true);
- }
- // 固定・除外で候補が少ない場合も全候補を確認。緩めるのはバランス型の好みだけ。
- if(result.length<lines){
-  const remaining=[];
-  for(const a of pools[0])for(const b of pools[1])for(const c of pools[2])for(const d of pools[3]){
-   const n=''+a+b+c+d;
-   if(!accept(n,true))remaining.push(n);
-   if(result.length===lines)return result;
-  }
-  for(const n of remaining){
-   accept(n,false);
-   if(result.length===lines)break;
-  }
- }
- return result;
-}
 const show=n=>st.mode==='bx'?sorted(n):n;
 
 function renderTop(){
@@ -346,7 +284,7 @@ function renderTop(){
 }
 function draw(){
  if(!draws.length)return;
- const s=stats(draws.length,st.win);
+ const s=engine().stats(draws.length,st.win);
  st.cur=generate(s,st.strat,Math.random,st,SR);
  const count=coverage(st.cur,st.mode);
  const warning=st.cur.length<st.lines?'条件に合う候補が不足しています。固定・除外や限定設定を確認してください。':'';
@@ -364,7 +302,7 @@ function renderLines(){
 }
 function renderMap(){
  if(!draws.length)return;
- const s=stats(draws.length,st.win),col=st.view==='f'?'var(--blue)':'#1aa36b';
+ const s=engine().stats(draws.length,st.win),col=st.view==='f'?'var(--blue)':'#1aa36b';
  $('ramp').style.background=`linear-gradient(90deg,color-mix(in srgb,${col} 8%,var(--card)),${col})`;
  let h='';
  for(let p=0;p<4;p++){
@@ -436,31 +374,73 @@ function parsePaste(t){
  }
  return out;
 }
-function backtest(){
- const N=300,end=draws.length;
- if(end<=N){$('verdict').textContent='検証には301回以上のデータが必要です。';return}
- const options={...st,pin:Array(4).fill(null),ban:[[],[],[],[]]};
- const out=STRATS.map(s=>({s,rng:mulberry(20261205),hits:0,total:0}));
- for(let t=end-N;t<end;t++){
-  const history=stats(t,st.win),range=sumRange(t);
-  const target=ticketKey(draws[t].n,st.mode);
-  for(const row of out){
-   const lines=generate(history,row.s.id,row.rng,options,range);
-   if(lines.some(n=>ticketKey(n,st.mode)===target))row.hits++;
-   row.total+=coverage(lines,st.mode);
-  }
- }
- const rate=x=>x.toFixed(2)+'%';
+const yen=n=>n.toLocaleString('ja-JP')+'円';
+const rate=x=>x.toFixed(2)+'%';
+function results(out,N){
  const scale=Math.max(1,...out.map(o=>o.hits/N*100),...out.map(o=>o.total/N/100))*1.1;
- $('bt').innerHTML='<div class="row h"><span>予想法</span><span>的中率（縦線は理論値）</span><span class="num">的中</span><span class="num">実績</span><span class="num">理論値</span></div>'
-  +out.map(o=>{
-   const actual=o.hits/N*100,theory=o.total/N/100;
-   return `<div class="row"><span>${o.s.name}</span><span class="track"><span class="fill" style="width:${actual/scale*100}%"></span><span class="ref" style="left:${theory/scale*100}%"></span></span><span class="num">${o.hits}回</span><span class="num">${rate(actual)}</span><span class="num">${rate(theory)}</span></div>`;
-  }).join('');
- const mode=st.mode==='st'?'ストレート':st.single?'ボックス（シングル限定）':'ボックス（限定なし）';
- $('verdict').textContent=`第${draws[end-N].r}〜${draws[end-1].r}回・${mode}・各${st.lines}口・${st.win?'直近'+st.win+'回':'全期間'}集計。300回の実績には偶然のばらつきがあり、次回の優劣は判断できません。`;
+ const rows=out.map(o=>{
+  const actual=o.hits/N*100,theory=o.total/N/100;
+  return `<div class="row"><span>${o.s.name}</span><span class="track"><span class="fill" style="width:${actual/scale*100}%"></span><span class="ref" style="left:${theory/scale*100}%"></span></span><span class="num">${o.hits}回</span><span class="num">${rate(actual)}</span><span class="num">${rate(theory)}</span></div>`;
+ }).join('');
+ const money=out.map(o=>`<div class="earn"><strong>${o.s.name}</strong><b>${o.cost?rate(o.paid/o.cost*100):'未集計'}</b>
+ <span>最長連敗 ${o.longest}回</span>${o.cost?`<span>払戻 ${yen(o.paid)}</span><span>収支 ${yen(o.paid-o.cost)}</span>`:''}</div>`).join('');
+ const {priced,cost}=out[0];
+ return `<div class="rows"><div class="row h"><span>予想法</span><span>的中率（縦線は理論値）</span><span class="num">的中</span><span class="num">実績</span><span class="num">理論値</span></div>${rows}</div>
+ <h3>回収率と最長連敗</h3><p class="note">連敗は全${N.toLocaleString()}回で集計。収支は当せん金データのある${priced.toLocaleString()}回が対象です（4桁同一の回はボックスの払戻なし）。1口200円で各方式の購入額は${yen(cost)}。回収率は払戻総額を購入額で割った値です。</p>
+ <div class="earnings">${money}</div>`;
 }
-
+function renderForecast(){
+ const area=$('record');
+ if(!forecasts?.length){area.textContent=forecasts?'次の予想を準備中です。':'事前記録を読み込めませんでした。';return}
+ const byRound=new Map(base.map(x=>[x.r,x]));
+ const e=createEngine(base),out=e.scoreboard();
+ let count=0;
+ for(const f of forecasts){
+  const draw=byRound.get(f.r);
+  if(!draw||draw.d!==f.d)continue;
+  e.score(out,f.tickets,draw,'bx',prizes);
+  count++;
+ }
+ const latest=forecasts.at(-1);
+ const renderTicket=f=>{
+  const target=byRound.get(f.r);
+  const match=target?.d===f.d;
+  const stamp=new Date(f.created).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'});
+  return `<h3>第${f.r}回　${fmtD(f.d)}　${match?'当せん '+target.n:target?'日付不一致・集計外':'結果待ち'}</h3>
+  <div class="note">${stamp} 保存（日本時間）</div>`+
+  STRATS.map(s=>`<div class="picks"><b>${s.name}</b>${f.tickets[s.id].map(n=>match&&n===sorted(target.n)?`<mark>${n} 的中</mark>`:`<span>${n}</span>`).join('')}</div>`).join('');
+ };
+ area.innerHTML=renderTicket(latest)+(count?`<details><summary>答え合わせ済み ${count}回の成績と直近の記録</summary>${results(out,count)}${forecasts.slice(-11,-1).reverse().map(renderTicket).join('')}</details>`:'<p class="note">初回の結果が入ると、ここに実績を表示します。</p>');
+}
+let revision=0;
+function clearTest(){
+ revision++;
+ $('bt').replaceChildren();
+ $('verdict').textContent='';
+}
+async function backtest(){
+ clearTest();
+ const token=revision,end=draws.length;
+ const N=Math.min(+$('period').value||end-1,end-1);
+ if(N<1){$('verdict').textContent='データの読み込みを確認してください。';return}
+ const e=engine(),out=e.scoreboard(),options={...st};
+ const counts=Array(37).fill(0);
+ for(let i=0;i<end-N;i++)counts[dsum(draws[i].n)]++;
+ for(let t=end-N;t<end;t++){
+  if((t-end+N)%100===0){
+   $('run').textContent=`検証中 ${t-end+N} / ${N}`;
+   await new Promise(resolve=>setTimeout(resolve,0));
+   if(token!==revision)return;
+  }
+  const draw=draws[t];
+  const tickets=e.predict(t,options,20261205+draw.r,e.rangeFromCounts(counts,t));
+  e.score(out,tickets,draw,options.mode,prizes);
+  counts[dsum(draw.n)]++;
+ }
+ const mode=options.mode==='st'?'ストレート':options.single?'ボックス（シングル限定）':'ボックス（限定なし）';
+ $('verdict').textContent=`第${draws[end-N].r}〜${draws[end-1].r}回（${N.toLocaleString()}回）・${mode}・各${options.lines}口・${options.win?'直近'+options.win+'回':'全期間'}集計`;
+ $('bt').innerHTML=results(out,N);
+}
 let pending=[];
 document.addEventListener('click',e=>{
  const c=e.target.closest('#strats .chip');if(c){st.strat=c.dataset.s;save();renderTop();draw();return}
@@ -481,7 +461,14 @@ $('cnt').addEventListener('change',e=>{st.lines=+e.target.value;save();draw()});
 $('vF').addEventListener('click',()=>{st.view='f';$('vF').setAttribute('aria-pressed','true');$('vG').setAttribute('aria-pressed','false');renderMap()});
 $('vG').addEventListener('click',()=>{st.view='g';$('vG').setAttribute('aria-pressed','true');$('vF').setAttribute('aria-pressed','false');renderMap()});
 $('clr').addEventListener('click',()=>{st.pin=[null,null,null,null];st.ban=[[],[],[],[]];save();renderMap();draw()});
-$('run').addEventListener('click',()=>{$('run').textContent='計算中…';setTimeout(()=>{backtest();$('run').textContent='もう一度検証する'},30)});
+$('period').addEventListener('change',clearTest);
+for(const id of ['win','cnt','single'])$(id).addEventListener('change',clearTest);
+$('modes').addEventListener('click',clearTest);
+$('run').addEventListener('click',async()=>{
+ $('run').disabled=true;
+ try{await backtest()}
+ finally{$('run').disabled=false;$('run').textContent='もう一度検証する'}
+});
 $('copy').addEventListener('click',async()=>{const t=st.cur.map(n=>show(n)+(st.mode==='bx'?'（ボックス）':'（ストレート）')).join('\n');try{await navigator.clipboard.writeText(t);$('copied').textContent='コピーした'}catch(err){$('copied').textContent=t.replace(/\n/g,' / ')}});
 $('add').addEventListener('submit',e=>{
  e.preventDefault();const x={r:+$('aR').value,d:$('aD').value.replace(/-/g,''),n:$('aN').value.trim()};
@@ -495,7 +482,7 @@ $('parse').addEventListener('click',()=>{
  $('pmsg').textContent=`${pending.length}回分を読み取った。合ってたら追加してね。`;
  $('pv').innerHTML=pending.map(x=>{const h=have.get(x.r);return`<div><b>第${x.r}回</b> ${x.d.slice(0,4)}/${fmtD(x.d)} ${tiles(x.n,'s')} ${h?(h.n===x.n?'<span class="src">登録済み・同じ</span>':h.src==='local'?'<span class="src" style="background:var(--yel);color:#121833">登録済みと違う→上書き</span>':'<span class="src" style="background:var(--yel);color:#121833">自動のデータと違う→自動のほうを使う</span>'):''}</div>`}).join('')+'<div><button class="btn" id="pvAdd" type="button">この内容で追加</button></div>';
 });
-function refreshAll(){merge();SR=sumRange(draws.length);renderTop();renderMap();renderTypes();renderHist();draw()}
+function refreshAll(){clearTest();merge();SR=engine().sumRange(draws.length);renderTop();renderMap();renderTypes();renderHist();draw()}
 // 手動データの書き出し・読み込み（端末間の引っ越し用）
 const extraText=()=>JSON.stringify(extra.slice().sort((a,b)=>a.r-b.r).map(({r,d,n})=>({r,d,n})));
 $('exp').addEventListener('click',async()=>{
@@ -536,6 +523,8 @@ async function getJSON(path,progress){
 }
 async function loadData(){
  dataState='loading';renderSync();showLoading('当せん番号データを読み込み中…');
+ const prizesP=getJSON('data/prizes.json').then(x=>x.json).catch(()=>({}));
+ const forecastsP=getJSON('data/forecasts.json').then(x=>x.json).catch(()=>null);
  const metaP=getJSON('data/meta.json').then(x=>x.json).catch(()=>null);
  try{
   const{json,fromCache}=await getJSON('data/draws.json',true);
@@ -548,7 +537,12 @@ async function loadData(){
   dataState='error';renderSync();
   showLoading(`当せん番号データを読み込めなかった（${String(err&&err.message||err).slice(0,60)}）。電波のいいところでもう一度試してみて。`,true);
  }
+ if(dataState==='error')return;
+ [prizes,forecasts]=await Promise.all([prizesP,forecastsP]);
+ $('run').disabled=false;
+ renderForecast();
 }
+$('run').disabled=true;
 renderTop();loadData();
 if('serviceWorker' in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 }

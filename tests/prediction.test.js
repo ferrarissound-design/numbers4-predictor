@@ -1,14 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const vm = require('node:vm');
-
-// ページで使う関数を、DOMや保存済み設定から独立して実行する。
-const html = fs.readFileSync(require.resolve('../index.html'), 'utf8');
-const source = html.slice(html.indexOf('const mulberry='), html.indexOf('function renderTop()'));
 const draws = require('../data/draws.json');
-const {generate, stats, sumRange, coverage, mulberry, sorted} =
-  vm.runInNewContext(source + '\n({generate,stats,sumRange,coverage,mulberry,sorted})', {draws});
+const {generate, stats, sumRange, coverage, mulberry, sorted, predict, scoreboard, score} =
+  require('../engine')(draws);
 const options = {mode:'bx', single:true, lines:5, pin:Array(4).fill(null), ban:[[],[],[],[]]};
 function sample(opts={}, id='bal', rng=mulberry(17)) {
   return generate(stats(300,300), id, rng, {...options,...opts}, sumRange(300));
@@ -47,4 +41,44 @@ test('検証対象回以降を変更しても予想と合計範囲は同じ', ()
   } finally {
     draws.splice(300,Infinity,...future);
   }
+});
+
+const {record,nextDate}=require('../scripts/forecast');
+
+test('事前記録は18時前に1回だけ作成し、過去の回を埋めない',()=>{
+  const log=[], history=draws.slice(0,300);
+  history[299]={r:300,d:'20261211',n:'1234'};
+  assert.equal(nextDate('20261230'),'20270104');
+  assert.equal(record(history,log,new Date('2026-12-14T09:00:00Z')),false);
+  assert.equal(record(history,log,new Date('2026-12-14T08:30:00Z')),true);
+  assert.equal(record(history,log,new Date('2026-12-14T08:31:00Z')),false);
+  assert.equal(log.length,1);
+  assert.equal(log[0].r,301);
+  for(const lines of Object.values(log[0].tickets)){
+    assert.equal(new Set(lines).size,5);
+    assert.equal(coverage(lines,'bx'),120);
+  }
+});
+
+test('当せん金が欠けても的中と連敗を数え、回収率には照合済みの回だけを使う',()=>{
+  const rows=scoreboard();
+  const tickets=Object.fromEntries(rows.map(x=>[x.s.id,['0123','4567']]));
+  const draw={r:12,d:'20261201',n:'3210'};
+  const prize={12:{...draw,bx:30000,st:720000}};
+  score(rows,tickets,draw,'bx',prize);
+  score(rows,tickets,{...draw,n:'8888'},'bx',prize);
+  score(rows,tickets,draw,'st',{});
+  score(rows,tickets,draw,'bx',{});
+  const {hits,longest,priced,cost,paid}=rows[0];
+  assert.deepEqual([hits,longest,priced,cost,paid],[2,2,1,400,30000]);
+  const quad={...draw,n:'8888'};
+  score(rows,tickets,quad,'bx',{12:{...quad,st:200000}});
+  assert.equal(rows[0].cost,800);
+  assert.equal(rows[0].paid,30000);
+});
+
+test('同じ回号なら後から履歴が増えても予想は一定',()=>{
+  const opts={...options,win:100};
+  const short=require('../engine')(draws.slice(0,200));
+  assert.deepEqual(short.predict(200,opts,17),predict(200,opts,17));
 });

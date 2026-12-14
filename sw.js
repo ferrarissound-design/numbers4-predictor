@@ -7,7 +7,7 @@ const VERSION = 'v1-__BUILD__';
 const SHELL = 'n4-shell-' + VERSION;
 const DATA = 'n4-data-' + VERSION;
 const FONTS = 'n4-fonts-v1';
-const SHELL_FILES = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
+const SHELL_FILES = ['./', 'index.html', 'engine.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil((async () => {

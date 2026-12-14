@@ -36,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from drawlib import DATA, JST, check_series, load_draws, now_jst_iso, to_date, write_draws, write_meta  # noqa: E402
+from prizes import parse_prizes, save_prizes
 
 SOURCE_NAME = "楽天×宝くじ"
 MONTH_URL = "https://takarakuji.rakuten.co.jp/backnumber/numbers4/{ym}/"
@@ -76,7 +77,7 @@ def cell(block: str, label: str) -> str | None:
     return html.unescape(TAG_RE.sub("", m.group(1))).strip() if m else None
 
 
-def parse_page(text: str) -> tuple[list[dict], list[str]]:
+def parse_page(text: str, prizes=None) -> tuple[list[dict], list[str]]:
     """1ページ分を解析する。戻り値: (回のリスト, 問題のリスト)
 
     番号のセルに数字が1つも無い回は「まだ発表前」として飛ばす。数字があるのに4桁ちょうど
@@ -98,6 +99,8 @@ def parse_page(text: str) -> tuple[list[dict], list[str]]:
             continue
         n = re.sub(r"\s", "", n_txt)
         out.append({"r": int(rm.group(1)), "d": f"{dm.group(1)}{int(dm.group(2)):02d}{int(dm.group(3)):02d}", "n": n})
+        if prizes is not None:
+            prizes.append((out[-1], parse_prizes(block)))
     return out, problems
 
 
@@ -127,6 +130,7 @@ def run(data_dir: Path, now: datetime, pages: dict[str, str] | None, dry_run: bo
     print(f"手元の最新: 第{last['r']}回 {last['d']} {last['n']}（{len(draws)}件）")
 
     # 1. 取得（最新回の月〜今月の月別ページ）
+    prizes = []
     got: dict[int, dict] = {}
     problems: list[str] = []
     for ym in months_between(to_date(last["d"]), now.date()):
@@ -142,7 +146,7 @@ def run(data_dir: Path, now: datetime, pages: dict[str, str] | None, dry_run: bo
             except RuntimeError as e:
                 print(f"NG {e}", file=sys.stderr)
                 return 1
-        rows, probs = parse_page(text)
+        rows, probs = parse_page(text, prizes)
         problems += [f"{ym}: {p}" for p in probs]
         print(f"  {url}: {len(rows)}回分（{', '.join(str(x['r']) for x in rows) or 'なし'}）")
         for x in rows:
@@ -171,6 +175,8 @@ def run(data_dir: Path, now: datetime, pages: dict[str, str] | None, dry_run: bo
         return 1
 
     # 4. 追記
+    if not dry_run:
+        save_prizes(data_dir, prizes)
     if new:
         draws += [{"r": x["r"], "d": x["d"], "n": x["n"]} for x in new]
         rs = [x["r"] for x in new]

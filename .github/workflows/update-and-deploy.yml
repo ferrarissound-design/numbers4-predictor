@@ -34,11 +34,18 @@ jobs:
         with:
           python-version: '3.12'
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/*.test.js
+
       - name: Test the parser and the checks
         run: python -m unittest discover -s tests
 
       - name: Fetch the latest results
         run: python scripts/fetch_latest.py
+      - name: Record next draw before cutoff
+        run: node scripts/forecast.js
 
       - name: Commit data/ if it changed
         id: commit
@@ -79,7 +86,7 @@ jobs:
       - name: Build the site
         run: |
           mkdir -p _site
-          cp -r index.html manifest.webmanifest sw.js icons data _site/
+          cp -r index.html engine.js manifest.webmanifest sw.js icons data _site/
           sed -i "s/__BUILD__/$(git rev-parse --short HEAD)/" _site/sw.js
           ls -la _site _site/data
 

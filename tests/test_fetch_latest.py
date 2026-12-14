@@ -158,5 +158,18 @@ class TestStale(Base):
         self.assertEqual(fl.months_between(date(2026, 11, 30), date(2027, 1, 2)), ["202611", "202612", "202701"])
 
 
+class PrizeTests(Base):
+    def test_prices_and_round(self):
+        code, _, _ = self.run_fl('2026-12-04T21:00', {'202612': DEC})
+        self.assertEqual(code, 0)
+        entry = json.loads((self.dir / 'prizes.json').read_text())['7126']
+        self.assertEqual(entry, dict(d='20261201', n='4268', st=675600, bx=28100))
+
+    def test_missing_price_does_not_use_set(self):
+        prices = []
+        fl.parse_page(DEC.replace('28,100円', '－'), prices)
+        self.assertEqual(prices[0][1], {'st': 675600})
+
+
 if __name__ == "__main__":
     unittest.main()
