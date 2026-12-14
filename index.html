@@ -119,6 +119,9 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
 
 <style>
 .chance{border-top:1px solid var(--line);margin-top:22px}
+.leader{background:var(--bg);border-radius:14px;margin-top:18px;padding:16px}
+.leader h4,.leader p{margin:0 0 8px}.leader p:last-child{margin:0}
+.leader strong{font-variant-numeric:tabular-nums}
 .chance-row{display:grid;grid-template-columns:8em 1fr 6em 7em;align-items:center;gap:12px;padding:6px 0;font-variant-numeric:tabular-nums}
 .chance-row :is(span:nth-child(3),strong){text-align:right}
 .chance-track{position:relative;height:12px;background:var(--bg);border-radius:8px}
@@ -391,6 +394,11 @@ function chancePanel(out,N,fixed){
  const covered=out[0].total/N;
  const {mean,low,high,zero,upper}=engine().hitDistribution(N,covered);
  const pct=p=>p<.0001?'0.01%未満':p>.99995&&p<1?'99.99%超':rate(p*100);
+ const {best,single,maximum,threshold}=engine().leaderBounds(upper,out.map(o=>o.hits));
+ const names=out.filter(o=>o.hits===best).map(o=>o.s.name);
+ const title=best===0?'全方式で的中なし':names.length===out.length?'全方式が同率首位':(names.length>1?'同率首位は':'首位は')+names.join('・');
+ const comparison=best===0?'どの方式も0回以上になる確率は100%です。':
+  `あらかじめ選んだ1方式で${best}回以上当たる確率は <strong>${pct(single)}</strong>。同じ条件で${out.length}方式のどれかが${best}回以上当たる確率の上限は <strong>${pct(maximum)}</strong> です。`;
  const max=Math.max(high,...out.map(o=>o.hits),1);
  const at=k=>100*(k+.5)/(max+1);
  const rows=out.map(o=>`<div class="chance-row">
@@ -403,7 +411,12 @@ function chancePanel(out,N,fixed){
   <p>各回が独立で全番号が同じ確率なら、${N.toLocaleString()}回で平均 <strong>${mean.toFixed(2)}回</strong> 的中。中央95%の目安は <strong>${low}〜${high}回</strong> で、1回も当たらない確率は ${pct(zero)} です。</p>
   <p class="note">帯は中央95%の目安、丸は実際の的中回数。右端は、あらかじめ選んだ1方式で表示回数以上に当たる確率です。</p>
   ${rows}
-  <p class="note">複数の方式や期間から好成績を選ぶと、珍しい結果も見つかりやすくなります。この確率は次回の当たりやすさを表しません。</p>
+  <div class="leader">
+   <h4>${out.length}方式を比べた場合（${title}）</h4>
+   <p>${comparison}</p>
+   ${threshold===null?'':`<p>この上限が5%以下になるのは <strong>${threshold}回以上</strong> 的中した場合です。</p>`}
+   <p class="note">予想番号は方式間で重なるため、1方式の確率に方式数を掛けた保守的な上限を示します（最大100%）。比較対象はこの期間の1試行だけです。別の期間や試行も含めて選んだ場合には使えません。次回の的中率を示す値でもありません。</p>
+  </div>
  </section>`;
 }
 function results(out,N,fixed){

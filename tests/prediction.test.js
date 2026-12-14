@@ -129,3 +129,21 @@ test('ストレート1口と短い事前記録でもゼロ的中と上側確率�
   assert.ok(all.upper[all.low]-all.upper[all.high+1]>=.95);
   assert.throws(()=>hitDistribution(0,1),RangeError);
 });
+
+test('5方式の首位に対する上限を丸め前の確率で計算する',()=>{
+  const {leaderBounds,hitDistribution}=require('../engine')([]);
+  const {upper}=hitDistribution(1000,120);
+  const result=leaderBounds(upper,[12,14,19,12,6]);
+  assert.equal(result.best,19);
+  assert.ok(Math.abs(result.maximum-.182479080401012)<1e-12);
+  assert.equal(result.threshold,22);
+  assert.ok(upper[21]*5>.05&&upper[22]*5<=.05);
+});
+
+test('同率でも全方式を数え、全滅と短期記録でも100%を超えない',()=>{
+  const {leaderBounds,hitDistribution}=require('../engine')([]);
+  const {upper}=hitDistribution(1,120);
+  assert.deepEqual(leaderBounds(upper,[0,0,0,0,0]),{best:0,single:1,maximum:1,threshold:null});
+  assert.ok(Math.abs(leaderBounds(upper,[1,1,0,0,0]).maximum-.06)<1e-12);
+  assert.equal(leaderBounds(upper,[1]).threshold,1);
+});

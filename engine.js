@@ -164,6 +164,17 @@ function hitDistribution(n,covered){
  upper[0]=1;
  return {mean:n*p,low,high,zero:mass[0],upper};
 }
-return {hitDistribution,scoreTrials,summarize,STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
+// 方式間で予想が重なり得るため、独立性を仮定せず和の上界を使う。
+function leaderBounds(upper,hits){
+ const best=Math.max(...hits);
+ const single=upper[best];
+ const bound=k=>Math.min(1,hits.length*upper[k]);
+ let threshold=null;
+ for(let k=1;k<upper.length-1;k++){
+  if(bound(k)<=.05){threshold=k;break}
+ }
+ return {best,single,maximum:bound(best),threshold};
+}
+return {leaderBounds,hitDistribution,scoreTrials,summarize,STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
 }
 if(typeof module!=="undefined")module.exports=createEngine;
