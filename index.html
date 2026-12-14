@@ -126,7 +126,7 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
 .earn{padding:14px;background:var(--bg);border-radius:12px;font-size:14px;gap:3px}
 .earn b{font-size:23px}.bt summary{cursor:pointer;font-weight:bold;padding:16px 0}
 .bt a{display:inline-block;color:inherit;margin-top:16px}
-#period{background:var(--bg);margin:4px 8px 8px 0}
+#period,#trials{background:var(--bg);margin:4px 8px 8px 0}
 @media(max-width:650px){.picks{grid-template-columns:repeat(5,1fr);gap:4px;font-size:14px}.picks b{grid-column:1/-1}.earnings{grid-template-columns:repeat(2,1fr)}.earn{font-size:12px;padding:9px}.earn b{font-size:19px}.bt .row{font-size:13px;grid-template-columns:1fr 3em 4em 4em;gap:6px}}
 .bt{background:var(--card);border-block:1px solid var(--line)}
 .rows{display:grid;gap:12px;margin-top:12px}
@@ -155,7 +155,10 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
   <p class="lede">各回の直前までのデータで検証。全期間は第2回から始めます。上の買い方・口数・集計期間・ボックスの限定設定を使います。固定と除外は適用しません。</p>
   <label for="period">検証期間</label>
   <select class="plain" id="period"><option value="100">直近100回</option><option value="300" selected>直近300回</option><option value="1000">直近1,000回</option><option value="3000">直近3,000回</option><option value="0">全期間</option></select>
-  <button class="run" id="run">検証する（数秒かかる）</button>
+  <label for="trials">試行数</label>
+  <select class="plain" id="trials"><option value="1">1回</option><option value="20">20回で比較</option></select>
+  <button class="run" id="run">検証する</button>
+  <button class="plain" id="cancelTest" hidden>中止</button>
   <p class="verdict" id="verdict" aria-live="polite"></p>
   <div id="bt"></div>
   <p class="note">的中率は、いずれかの口が当たった回の割合。理論値は、公平な抽せんで各回の予想がカバーする割合の平均です。検証用の乱数は回号ごとに固定しています。偶然のばらつきがあり、将来の成績は保証されません。</p>
@@ -412,6 +415,20 @@ function renderForecast(){
  };
  area.innerHTML=renderTicket(latest)+(count?`<details><summary>答え合わせ済み ${count}回の成績と直近の記録</summary>${results(out,count)}${forecasts.slice(-11,-1).reverse().map(renderTicket).join('')}</details>`:'<p class="note">初回の結果が入ると、ここに実績を表示します。</p>');
 }
+function comparison(rows,N,count,priced){
+ const cards=rows.map(r=>`<div class="earn"><strong>${r.s.name}</strong>
+  <b>${(r.mean/N*100).toFixed(3)+"%"}</b>
+  <span>平均 ${r.mean.toFixed(2)}回的中</span>
+  <span>最少 ${r.low}回 ～ 最多 ${r.high}回</span>
+  <span>単独首位 ${r.solo}回</span>
+  <span>同率首位 ${r.ties}回</span>
+  <span>平均回収率 ${r.roi===null?'未集計':rate(r.roi)}</span></div>`).join('');
+ return `<h3>${count}試行の平均的中率</h3>
+ <p class="lede">同じ${N.toLocaleString()}回の抽せん結果に対して、予想に使う乱数だけを変えました。的中回数で各試行の首位を決め、全方式が外れた場合も同率首位に含めます。</p>
+ <div class="earnings" id="comparison">${cards}</div>
+ <p class="note">回収率は各試行で払戻を確認できた${priced.toLocaleString()}回が対象です。繰り返しても抽せんの件数は増えません。結果の幅は将来の的中率を示すものではありません。</p>
+ <h3>1試行目の詳細</h3>`;
+}
 let revision=0;
 function clearTest(){
  revision++;
@@ -423,23 +440,27 @@ async function backtest(){
  const token=revision,end=draws.length;
  const N=Math.min(+$('period').value||end-1,end-1);
  if(N<1){$('verdict').textContent='データの読み込みを確認してください。';return}
- const e=engine(),out=e.scoreboard(),options={...st};
+ const e=engine(),options={...st};
+ const trials=Array.from({length:+$('trials').value},e.scoreboard);
+ const out=trials[0];
+ let nextUpdate=0;
  const counts=Array(37).fill(0);
  for(let i=0;i<end-N;i++)counts[dsum(draws[i].n)]++;
  for(let t=end-N;t<end;t++){
-  if((t-end+N)%100===0){
+  if(performance.now()>=nextUpdate){
    $('run').textContent=`検証中 ${t-end+N} / ${N}`;
    await new Promise(resolve=>setTimeout(resolve,0));
    if(token!==revision)return;
+   nextUpdate=performance.now()+40;
   }
   const draw=draws[t];
-  const tickets=e.predict(t,options,20261205+draw.r,e.rangeFromCounts(counts,t));
-  e.score(out,tickets,draw,options.mode,prizes);
+  e.scoreTrials(trials,t,options,e.rangeFromCounts(counts,t),prizes);
   counts[dsum(draw.n)]++;
  }
  const mode=options.mode==='st'?'ストレート':options.single?'ボックス（シングル限定）':'ボックス（限定なし）';
  $('verdict').textContent=`第${draws[end-N].r}〜${draws[end-1].r}回（${N.toLocaleString()}回）・${mode}・各${options.lines}口・${options.win?'直近'+options.win+'回':'全期間'}集計`;
- $('bt').innerHTML=results(out,N);
+ const summary=trials.length>1?comparison(e.summarize(trials),N,trials.length,out[0].priced):'';
+ $('bt').innerHTML=summary+results(out,N);
 }
 let pending=[];
 document.addEventListener('click',e=>{
@@ -462,12 +483,17 @@ $('vF').addEventListener('click',()=>{st.view='f';$('vF').setAttribute('aria-pre
 $('vG').addEventListener('click',()=>{st.view='g';$('vG').setAttribute('aria-pressed','true');$('vF').setAttribute('aria-pressed','false');renderMap()});
 $('clr').addEventListener('click',()=>{st.pin=[null,null,null,null];st.ban=[[],[],[],[]];save();renderMap();draw()});
 $('period').addEventListener('change',clearTest);
-for(const id of ['win','cnt','single'])$(id).addEventListener('change',clearTest);
+for(const id of ['win','cnt','single','trials'])$(id).addEventListener('change',clearTest);
 $('modes').addEventListener('click',clearTest);
+$('cancelTest').addEventListener('click',()=>{
+ clearTest();
+ $('verdict').textContent='検証を中止しました。';
+});
 $('run').addEventListener('click',async()=>{
+ $('cancelTest').hidden=false;
  $('run').disabled=true;
  try{await backtest()}
- finally{$('run').disabled=false;$('run').textContent='もう一度検証する'}
+ finally{$('cancelTest').hidden=true;$('run').disabled=false;$('run').textContent='もう一度検証する'}
 });
 $('copy').addEventListener('click',async()=>{const t=st.cur.map(n=>show(n)+(st.mode==='bx'?'（ボックス）':'（ストレート）')).join('\n');try{await navigator.clipboard.writeText(t);$('copied').textContent='コピーした'}catch(err){$('copied').textContent=t.replace(/\n/g,' / ')}});
 $('add').addEventListener('submit',e=>{

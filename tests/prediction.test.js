@@ -82,3 +82,30 @@ test('同じ回号なら後から履歴が増えても予想は一定',()=>{
   const short=require('../engine')(draws.slice(0,200));
   assert.deepEqual(short.predict(200,opts,17),predict(200,opts,17));
 });
+
+test('繰り返し検証の初回は従来の単発検証と同じで、再実行可能',()=>{
+  const e=require('../engine')(draws);
+  const t=302,opts={...options,win:300},prizes=require('../data/prizes.json');
+  const expected=e.scoreboard();
+  e.score(expected,e.predict(t,opts,20261205+draws[t].r),draws[t],opts.mode,prizes);
+  const run=()=>{
+    const trials=Array.from({length:20},e.scoreboard);
+    e.scoreTrials(trials,t,opts,e.sumRange(t),prizes);
+    return trials;
+  };
+  const trials=run();
+  assert.deepEqual(trials[0],expected);
+  assert.deepEqual(trials,run());
+});
+
+test('単独首位・同率首位・全方式の外れを区別し、未集計は0%にしない',()=>{
+  const e=require('../engine')(draws);
+  const trials=Array.from({length:3},e.scoreboard);
+  trials[0][0].hits=3;
+  trials[1][0].hits=trials[1][1].hits=1;
+  for(const trial of trials)trial[0].cost=1000;
+  trials[1][0].paid=1500;
+  const [a,b]=e.summarize(trials);
+  assert.deepEqual([a.solo,a.ties,a.mean,a.low,a.high,a.roi],[1,2,4/3,0,3,50]);
+  assert.deepEqual([b.solo,b.ties,b.roi],[0,2,null]);
+});

@@ -90,7 +90,9 @@ function generate(s,id,rng,options,range){
  return result;
 }
 function predict(end,options,seed,range=sumRange(end)){
- const history=stats(end,options.win);
+ return predictWithHistory(stats(end,options.win),options,seed,range);
+}
+function predictWithHistory(history,options,seed,range){
  const settings={...options,pin:Array(4).fill(null),ban:[[],[],[],[]]};
  return Object.fromEntries(STRATS.map(({id})=>[id,
   generate(history,id,mulberry(seed),settings,range).map(n=>ticketKey(n,options.mode))]));
@@ -118,6 +120,30 @@ function score(rows,tickets,draw,mode,prizes){
   }
  }
 }
-return {STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
+// 試行番号ごとに乱数の開始値をずらす。初回は従来の結果を維持する。
+function scoreTrials(trials,t,options,range,prizes){
+ const history=stats(t,options.win),draw=draws[t];
+ trials.forEach((rows,i)=>{
+  const seed=20261205+draw.r+Math.imul(i,0x9e3779b9);
+  score(rows,predictWithHistory(history,options,seed,range),draw,options.mode,prizes);
+ });
+}
+function summarize(trials){
+ const leaders=trials.map(rows=>{
+  const best=Math.max(...rows.map(r=>r.hits));
+  return rows.filter(r=>r.hits===best);
+ });
+ return trials[0].map(({s},i)=>{
+  const rows=trials.map(run=>run[i]);
+  const hits=rows.map(r=>r.hits);
+  const cost=rows.reduce((sum,r)=>sum+r.cost,0);
+  const paid=rows.reduce((sum,r)=>sum+r.paid,0);
+  const first=leaders.filter(group=>group.some(r=>r.s.id===s.id));
+  const solo=first.filter(group=>group.length===1).length;
+  return {s,solo,ties:first.length-solo,low:Math.min(...hits),high:Math.max(...hits),
+   mean:hits.reduce((a,b)=>a+b,0)/hits.length,roi:cost?paid/cost*100:null};
+ });
+}
+return {scoreTrials,summarize,STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
 }
 if(typeof module!=="undefined")module.exports=createEngine;
