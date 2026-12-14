@@ -118,6 +118,13 @@ button,select,input{font:inherit;font-size:16px}button{cursor:pointer}
 </section>
 
 <style>
+.chance{border-top:1px solid var(--line);margin-top:22px}
+.chance-row{display:grid;grid-template-columns:8em 1fr 6em 7em;align-items:center;gap:12px;padding:6px 0;font-variant-numeric:tabular-nums}
+.chance-row :is(span:nth-child(3),strong){text-align:right}
+.chance-track{position:relative;height:12px;background:var(--bg);border-radius:8px}
+.chance-track i{position:absolute;height:100%;border-radius:8px;background:color-mix(in srgb,var(--blue) 40%,var(--card))}
+.chance-track b{position:absolute;top:50%;transform:translate(-50%,-50%);width:16px;height:16px;border-radius:50%;border:2px solid #13265a;background:var(--yel)}
+@media(max-width:650px){.chance-row{grid-template-columns:1fr 5em 6.3em;font-size:14px;gap:6px}.chance-track{grid-column:1/-1;order:5;margin-inline:8px}}
 .picks,.earnings,.earn{display:grid;gap:8px;font-variant-numeric:tabular-nums}
 .picks{grid-template-columns:9em repeat(5,1fr);padding:10px 0;border-bottom:1px solid var(--line);text-align:center}
 .picks b{text-align:left}.picks span,.picks mark{font-weight:700;background:var(--bg);border-radius:6px;padding:4px 0}
@@ -379,7 +386,27 @@ function parsePaste(t){
 }
 const yen=n=>n.toLocaleString('ja-JP')+'円';
 const rate=x=>x.toFixed(2)+'%';
-function results(out,N){
+function chancePanel(out,N,fixed){
+ if(!fixed)return '<p class="note">ボックスの限定なしでは、数字の重複によって毎回の的中確率が変わるため、固定確率での比較は表示しません。</p>';
+ const covered=out[0].total/N;
+ const {mean,low,high,zero,upper}=engine().hitDistribution(N,covered);
+ const pct=p=>p<.0001?'0.01%未満':p>.99995&&p<1?'99.99%超':rate(p*100);
+ const max=Math.max(high,...out.map(o=>o.hits),1);
+ const at=k=>100*(k+.5)/(max+1);
+ const rows=out.map(o=>`<div class="chance-row">
+  <span>${o.s.name}</span><span class="chance-track" aria-hidden="true">
+  <i style="left:${100*low/(max+1)}%;width:${100*(high-low+1)/(max+1)}%"></i>
+  <b style="left:${at(o.hits)}%"></b></span>
+  <span>${o.hits}回以上</span><strong>${pct(upper[o.hits])}</strong></div>`).join('');
+ return `<section class="chance">
+  <h3>この的中回数はどのくらい珍しい？</h3>
+  <p>各回が独立で全番号が同じ確率なら、${N.toLocaleString()}回で平均 <strong>${mean.toFixed(2)}回</strong> 的中。中央95%の目安は <strong>${low}〜${high}回</strong> で、1回も当たらない確率は ${pct(zero)} です。</p>
+  <p class="note">帯は中央95%の目安、丸は実際の的中回数。右端は、あらかじめ選んだ1方式で表示回数以上に当たる確率です。</p>
+  ${rows}
+  <p class="note">複数の方式や期間から好成績を選ぶと、珍しい結果も見つかりやすくなります。この確率は次回の当たりやすさを表しません。</p>
+ </section>`;
+}
+function results(out,N,fixed){
  const scale=Math.max(1,...out.map(o=>o.hits/N*100),...out.map(o=>o.total/N/100))*1.1;
  const rows=out.map(o=>{
   const actual=o.hits/N*100,theory=o.total/N/100;
@@ -390,7 +417,7 @@ function results(out,N){
  const {priced,cost}=out[0];
  return `<div class="rows"><div class="row h"><span>予想法</span><span>的中率（縦線は理論値）</span><span class="num">的中</span><span class="num">実績</span><span class="num">理論値</span></div>${rows}</div>
  <h3>回収率と最長連敗</h3><p class="note">連敗は全${N.toLocaleString()}回で集計。収支は当せん金データのある${priced.toLocaleString()}回が対象です（4桁同一の回はボックスの払戻なし）。1口200円で各方式の購入額は${yen(cost)}。回収率は払戻総額を購入額で割った値です。</p>
- <div class="earnings">${money}</div>`;
+ <div class="earnings">${money}</div>${chancePanel(out,N,fixed)}`;
 }
 function renderForecast(){
  const area=$('record');
@@ -413,7 +440,7 @@ function renderForecast(){
   <div class="note">${stamp} 保存（日本時間）</div>`+
   STRATS.map(s=>`<div class="picks"><b>${s.name}</b>${f.tickets[s.id].map(n=>match&&n===sorted(target.n)?`<mark>${n} 的中</mark>`:`<span>${n}</span>`).join('')}</div>`).join('');
  };
- area.innerHTML=renderTicket(latest)+(count?`<details><summary>答え合わせ済み ${count}回の成績と直近の記録</summary>${results(out,count)}${forecasts.slice(-11,-1).reverse().map(renderTicket).join('')}</details>`:'<p class="note">初回の結果が入ると、ここに実績を表示します。</p>');
+ area.innerHTML=renderTicket(latest)+(count?`<details><summary>答え合わせ済み ${count}回の成績と直近の記録</summary>${results(out,count,true)}${forecasts.slice(-11,-1).reverse().map(renderTicket).join('')}</details>`:'<p class="note">初回の結果が入ると、ここに実績を表示します。</p>');
 }
 function comparison(rows,N,count,priced){
  const cards=rows.map(r=>`<div class="earn"><strong>${r.s.name}</strong>
@@ -460,7 +487,7 @@ async function backtest(){
  const mode=options.mode==='st'?'ストレート':options.single?'ボックス（シングル限定）':'ボックス（限定なし）';
  $('verdict').textContent=`第${draws[end-N].r}〜${draws[end-1].r}回（${N.toLocaleString()}回）・${mode}・各${options.lines}口・${options.win?'直近'+options.win+'回':'全期間'}集計`;
  const summary=trials.length>1?comparison(e.summarize(trials),N,trials.length,out[0].priced):'';
- $('bt').innerHTML=summary+results(out,N);
+ $('bt').innerHTML=summary+results(out,N,options.mode==='st'||options.single);
 }
 let pending=[];
 document.addEventListener('click',e=>{

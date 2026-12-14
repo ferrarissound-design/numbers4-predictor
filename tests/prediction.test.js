@@ -109,3 +109,23 @@ test('単独首位・同率首位・全方式の外れを区別し、未集計�
   assert.deepEqual([a.solo,a.ties,a.mean,a.low,a.high,a.roi],[1,2,4/3,0,3,50]);
   assert.deepEqual([b.solo,b.ties,b.roi],[0,2,null]);
 });
+
+test('シングル限定5口の1000回検証で上側確率と中央範囲を再現する',()=>{
+  const {hitDistribution}=require('../engine')([]);
+  const {mean,low,high,upper,zero}=hitDistribution(1000,120);
+  assert.deepEqual([mean,low,high],[12,6,19]);
+  assert.ok(Math.abs(upper[19]-.036495816080202435)<1e-12);
+  assert.ok(Math.abs(zero-.988**1000)<1e-12);
+  assert.equal(upper[0],1);
+});
+
+test('ストレート1口と短い事前記録でもゼロ的中と上側確率を区別する',()=>{
+  const {hitDistribution}=require('../engine')([]);
+  const d=hitDistribution(1,1);
+  assert.deepEqual([d.low,d.high,d.zero],[0,0,.9999]);
+  assert.ok(Math.abs(d.upper[1]-.0001)<1e-14);
+  const all=hitDistribution(7133,120);
+  assert.ok(all.upper.every((v,k)=>v>=0&&(!k||v<=all.upper[k-1])));
+  assert.ok(all.upper[all.low]-all.upper[all.high+1]>=.95);
+  assert.throws(()=>hitDistribution(0,1),RangeError);
+});

@@ -144,6 +144,26 @@ function summarize(trials){
    mean:hits.reduce((a,b)=>a+b,0)/hits.length,roi:cost?paid/cost*100:null};
  });
 }
-return {scoreTrials,summarize,STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
+// 固定口数のストレート・シングル限定ボックス用。毎回の的中確率が同一の場合に限る。
+function hitDistribution(n,covered){
+ if(!Number.isInteger(n)||n<1||!Number.isInteger(covered)||covered<1||covered>120)
+  throw new RangeError('抽せん回数または対象通り数が範囲外です');
+ const p=covered/10000;
+ const mass=new Float64Array(n+1);
+ mass[0]=Math.exp(n*Math.log1p(-p));
+ for(let k=1;k<=n;k++)mass[k]=mass[k-1]*((n-k+1)/k)*(p/(1-p));
+ let cumulative=0,low,high;
+ for(let k=0;k<=n;k++){
+  cumulative+=mass[k];
+  if(low===undefined&&cumulative>=.025)low=k;
+  if(cumulative>=.975){high=k;break}
+ }
+ // 微小な上側確率でも桁落ちしないよう、大きい的中回数から足す。
+ const upper=new Float64Array(n+2);
+ for(let k=n;k>=1;k--)upper[k]=Math.min(1,upper[k+1]+mass[k]);
+ upper[0]=1;
+ return {mean:n*p,low,high,zero:mass[0],upper};
+}
+return {hitDistribution,scoreTrials,summarize,STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
 }
 if(typeof module!=="undefined")module.exports=createEngine;
