@@ -120,12 +120,39 @@ function score(rows,tickets,draw,mode,prizes){
   }
  }
 }
-// 試行番号ごとに乱数の開始値をずらす。初回は従来の結果を維持する。
-function scoreTrials(trials,t,options,range,prizes){
+function rollingCheck(windowSize=100){
+ const ids=STRATS.map(s=>s.id).filter(id=>id!=='rand');
+ const counts=ids.map(()=>0),history=[];
+ const selected=scoreboard()[0],random=scoreboard().find(r=>r.s.id==='rand');
+ selected.s={id:'selected',name:'直近首位'};
+ const result={selected,random,n:0,ties:0,choices:Object.fromEntries(ids.map(id=>[id,0]))};
+ function observe(tickets,draw,mode,prizes,seed){
+  // 今回の当せん番号を読む前に、過去の的中回数だけで方式を決める。
+  if(history.length===windowSize){
+   const best=Math.max(...counts);
+   const leaders=ids.filter((id,i)=>counts[i]===best);
+   const id=leaders[Math.floor(mulberry(seed^0x4173a295)()*leaders.length)];
+   result.n++;
+   result.ties+=Number(leaders.length>1);
+   result.choices[id]++;
+   score([selected,random],{selected:tickets[id],rand:tickets.rand},draw,mode,prizes);
+   history.shift().forEach((hit,i)=>counts[i]-=hit);
+  }
+  const target=ticketKey(draw.n,mode);
+  const hits=ids.map(id=>Number(tickets[id].includes(target)));
+  history.push(hits);
+  hits.forEach((hit,i)=>counts[i]+=hit);
+ }
+ return {observe,result};
+}
+// 初回は従来の結果を維持し、試行番号ごとに乱数の開始値をずらす。
+function scoreTrials(trials,t,options,range,prizes,checks,scoring=true){
  const history=stats(t,options.win),draw=draws[t];
  trials.forEach((rows,i)=>{
   const seed=20261205+draw.r+Math.imul(i,0x9e3779b9);
-  score(rows,predictWithHistory(history,options,seed,range),draw,options.mode,prizes);
+  const tickets=predictWithHistory(history,options,seed,range);
+  if(checks)checks[i].observe(tickets,draw,options.mode,prizes,seed);
+  if(scoring)score(rows,tickets,draw,options.mode,prizes);
  });
 }
 function summarize(trials){
@@ -175,6 +202,6 @@ function leaderBounds(upper,hits){
  }
  return {best,single,maximum:bound(best),threshold};
 }
-return {leaderBounds,hitDistribution,scoreTrials,summarize,STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
+return {rollingCheck,leaderBounds,hitDistribution,scoreTrials,summarize,STRATS,dsum,TYPES,typeOf,sorted,stats,sumRange,rangeFromCounts,generate,coverage,predict,scoreboard,score,mulberry};
 }
 if(typeof module!=="undefined")module.exports=createEngine;

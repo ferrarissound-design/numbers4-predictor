@@ -469,6 +469,32 @@ function comparison(rows,N,count,priced){
  <p class="note">回収率は各試行で払戻を確認できた${priced.toLocaleString()}回が対象です。繰り返しても抽せんの件数は増えません。結果の幅は将来の的中率を示すものではありません。</p>
  <h3>1試行目の詳細</h3>`;
 }
+function rollingPanel(checks){
+ const runs=checks.map(check=>check.result);
+ const {n,selected}=runs[0];
+ if(!n)return '<p>直近首位の比較には102回以上の抽せん履歴が必要です。</p>';
+ const sum=fn=>runs.reduce((total,row)=>total+fn(row),0);
+ const avg=fn=>(sum(fn)/runs.length).toFixed(runs.length===1?0:2);
+ const wins=sum(r=>Number(r.selected.hits>r.random.hits));
+ const losses=sum(r=>Number(r.selected.hits<r.random.hits));
+ const cards=['selected','random'].map(key=>{
+  const hits=sum(r=>r[key].hits),cost=sum(r=>r[key].cost),paid=sum(r=>r[key].paid);
+  return `<div class="earn"><strong>${runs[0][key].s.name}</strong>
+   <b>${(100*hits/n/runs.length).toFixed(3)}%</b>
+   <span>平均的中 ${avg(r=>r[key].hits)}回</span>
+   <span>回収率 ${cost?rate(paid/cost*100):'未集計'}</span></div>`;
+ }).join('');
+ const choices=STRATS.filter(s=>s.id!=='rand').map(s=>s.name+' '+avg(r=>r.choices[s.id])+'回');
+ return `<section id="rolling" class="leader"><h3>直近の首位を選び続けたら？</h3>
+  <p>各回の直前100回で最も多く当たった方式を、完全ランダムを除く4方式から選びました。同率なら抽選で1方式に決めます。</p>
+  <p>同じ${n.toLocaleString()}回で比べた的中率（${runs.length}試行）</p>
+  <div class="earnings">${cards}</div>
+  <p>的中回数で直近首位が上回ったのは <strong>${wins}試行</strong>、同数は${runs.length-wins-losses}試行、下回ったのは${losses}試行です。</p>
+  <details><summary>選ばれた回数と比較条件</summary>
+   <p>1試行平均で${choices.join('、')}。同率で抽選したのは平均${avg(r=>r.ties)}回です。</p>
+   <p>第${draws[draws.length-n].r}〜${draws.at(-1).r}回のうち、回収率は当せん金を確認できた${selected.priced}回で集計しました。ボックスの限定なしでは方式ごとに対象通り数が異なる場合があります。事前に100回の予想成績がそろわない回は両方式の比較から除いています。過去のシミュレーションであり、次回の優劣を保証しません。</p>
+  </details></section>`;
+}
 let revision=0;
 function clearTest(){
  revision++;
@@ -483,24 +509,26 @@ async function backtest(){
  const e=engine(),options={...st};
  const trials=Array.from({length:+$('trials').value},e.scoreboard);
  const out=trials[0];
+ const lookback=100,start=Math.max(1,end-N-lookback);
+ const checks=trials.map(()=>e.rollingCheck(lookback));
  let nextUpdate=0;
  const counts=Array(37).fill(0);
- for(let i=0;i<end-N;i++)counts[dsum(draws[i].n)]++;
- for(let t=end-N;t<end;t++){
+ for(let i=0;i<start;i++)counts[dsum(draws[i].n)]++;
+ for(let t=start;t<end;t++){
   if(performance.now()>=nextUpdate){
-   $('run').textContent=`検証中 ${t-end+N} / ${N}`;
+   $('run').textContent=t<end-N?'過去の成績を集計中…':`検証中 ${t-end+N} / ${N}`;
    await new Promise(resolve=>setTimeout(resolve,0));
    if(token!==revision)return;
    nextUpdate=performance.now()+40;
   }
   const draw=draws[t];
-  e.scoreTrials(trials,t,options,e.rangeFromCounts(counts,t),prizes);
+  e.scoreTrials(trials,t,options,e.rangeFromCounts(counts,t),prizes,checks,t>=end-N);
   counts[dsum(draw.n)]++;
  }
  const mode=options.mode==='st'?'ストレート':options.single?'ボックス（シングル限定）':'ボックス（限定なし）';
  $('verdict').textContent=`第${draws[end-N].r}〜${draws[end-1].r}回（${N.toLocaleString()}回）・${mode}・各${options.lines}口・${options.win?'直近'+options.win+'回':'全期間'}集計`;
  const summary=trials.length>1?comparison(e.summarize(trials),N,trials.length,out[0].priced):'';
- $('bt').innerHTML=summary+results(out,N,options.mode==='st'||options.single);
+ $('bt').innerHTML=rollingPanel(checks)+summary+results(out,N,options.mode==='st'||options.single);
 }
 let pending=[];
 document.addEventListener('click',e=>{
