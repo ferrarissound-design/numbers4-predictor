@@ -147,3 +147,46 @@ test('同率でも全方式を数え、全滅と短期記録でも100%を超え�
   assert.ok(Math.abs(leaderBounds(upper,[1,1,0,0,0]).maximum-.06)<1e-12);
   assert.equal(leaderBounds(upper,[1]).threshold,1);
 });
+
+test('直近首位は今回の結果を見る前に選び、古い的中を集計から外す',()=>{
+  const check=require('../engine')([]).rollingCheck(2);
+  const tickets={bal:['1111'],hot:['2222'],cold:['3333'],pull:['4444'],rand:['2222']};
+  const observe=n=>check.observe(tickets,{n},'st',{},1);
+  observe('1111');
+  observe('1111');
+  assert.equal(check.result.n,0);
+  observe('2222');
+  assert.equal(check.result.choices.bal,1);
+  assert.equal(check.result.selected.hits,0);
+  assert.equal(check.result.random.hits,1);
+  observe('2222');
+  assert.equal(check.result.ties,1);
+  const before=check.result.choices.hot;
+  observe('3333');
+  assert.equal(check.result.choices.hot,before+1);
+  assert.equal(check.result.n,3);
+});
+
+test('直近100回の準備期間を本集計に混ぜず、ランダムは元の検証と同一にする',()=>{
+  const e=require('../engine')(draws);
+  const trials=[e.scoreboard()],checks=[e.rollingCheck()];
+  for(let t=1;t<=105;t++){
+    e.scoreTrials(trials,t,{...options,win:100},e.sumRange(t),{},checks,t>100);
+  }
+  const {n,choices,random,selected}=checks[0].result;
+  assert.equal(n,5);
+  assert.equal(Object.values(choices).reduce((a,b)=>a+b,0),5);
+  assert.equal(selected.total,600);
+  assert.deepEqual(random,trials[0].find(r=>r.s.id==='rand'));
+});
+
+test('ボックスの並べ替えを照合し、選んだ方式の払戻だけを加算',()=>{
+  const check=require('../engine')([]).rollingCheck(1);
+  const tickets={bal:['0123'],hot:['1234'],cold:['2345'],pull:['3456'],rand:['4567']};
+  const draw={n:'3210',r:10,d:'20260112'};
+  for(let i=0;i<2;i++)check.observe(tickets,draw,'bx',{10:{...draw,bx:24500}},12);
+  assert.equal(check.result.selected.paid,24500);
+  assert.equal(check.result.random.paid,0);
+  assert.equal(check.result.selected.cost,200);
+  assert.equal(check.result.random.cost,200);
+});
